@@ -240,17 +240,17 @@
   function showPreview() {
     const pv = $("#preview");
     if (!pending.length) { pv.innerHTML = ""; return; }
-    pv.innerHTML = `<div class="pv">${pending.map((p, i) => `<div class="p" data-i="${i}">
+    pv.innerHTML = `<div class="pv">${pending.map((p, i) => `<div class="p${p.unsure ? " unsure" : ""}${p.noAmount ? " noamt" : ""}" data-i="${i}">
       <input data-f="desc" value="${esc(p.desc)}" aria-label="البند">
       <input data-f="amount" type="number" inputmode="decimal" value="${p.amount}" aria-label="المبلغ">
       <select data-f="cat">${catOptions(p.type, p.cat)}</select>
-      <select data-f="type"><option value="out" ${p.type === "out" ? "selected" : ""}>مصروف</option><option value="in" ${p.type === "in" ? "selected" : ""}>دخل</option></select></div>`).join("")}
+      <select data-f="type"><option value="out" ${p.type === "out" ? "selected" : ""}>مصروف</option><option value="in" ${p.type === "in" ? "selected" : ""}>دخل</option></select>${p.noAmount ? `<small class="ask">💬 قلت «${esc(p.desc)}» من غير مبلغ — اكتب المبلغ، أو سيبه فاضي ومش هيتسجّل</small>` : p.unsure ? `<small class="ask">❓ مش متأكد ده يتصنف إيه — اختار من القايمة وهفتكرها المرة الجاية</small>` : ""}</div>`).join("")}
       <div class="acts"><button id="pvSave" class="primary" type="button">احفظ ${pending.length > 1 ? "(" + ar(pending.length) + ")" : ""}</button><button id="pvCancel" type="button">إلغاء</button></div></div>`;
     $$("#preview .p").forEach(row => row.querySelectorAll("[data-f]").forEach(inp => inp.onchange = () => {
       const p = pending[+row.dataset.i], f = inp.dataset.f;
       p[f] = f === "amount" ? parseFloat(inp.value) || 0 : inp.value;
       if (f === "type") { p.cat = Parser.guessCat(p.desc, p.type === "in"); showPreview(); }
-      if (f === "cat") learn(p.desc, p.cat);
+      if (f === "cat") { learn(p.desc, p.cat); if (p.unsure) { p.unsure = false; showPreview(); } }
     }));
     $("#pvSave").onclick = commit;
     $("#pvCancel").onclick = () => { pending = []; showPreview(); };

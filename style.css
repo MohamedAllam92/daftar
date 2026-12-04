@@ -42,6 +42,9 @@ h3{font-size:1rem;margin:18px 2px 8px}
 .pv .p{display:grid;grid-template-columns:1fr 1fr 90px;gap:6px;padding-bottom:6px;border-bottom:1px solid var(--line)}
 .pv .p [data-f=desc],.pv .p [data-f=cat]{grid-column:span 2}
 .pv .p input,.pv .p select{padding:8px}
+.pv .p .ask{grid-column:1/-1;color:var(--warn);font-size:.85rem;line-height:1.4}
+.pv .p.unsure [data-f=cat]{border:2px solid var(--warn)}
+.pv .p.noamt [data-f=amount]{border:2px solid var(--warn)}
 .pv .acts{display:flex;gap:8px}.pv .acts button{flex:1}
 .rbar{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:8px 10px;margin-bottom:6px}
 .rbar .t{display:flex;justify-content:space-between;font-size:.92rem}
