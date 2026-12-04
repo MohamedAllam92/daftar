@@ -17,7 +17,8 @@
   let db;
   function load() {
     try { db = JSON.parse(localStorage.getItem(K)) || null; } catch (e) { db = null; }
-    db = Object.assign({ entries: [], startDay: 1, people: ["ليا", "للبيت", "للعيال"], budget: 0, bills: [], pro: null, rules: [], lastBackup: null }, db || {});
+    db = Object.assign({ entries: [], startDay: 1, people: ["ليا", "للبيت", "للعيال"], budget: 0, bills: [], pro: null, rules: [], lastBackup: null, trialStart: null }, db || {});
+    if (!db.trialStart) { db.trialStart = Date.now(); try { localStorage.setItem(K, JSON.stringify(db)); } catch (e) {} }
   }
   function save() {
     try { localStorage.setItem(K, JSON.stringify(db)); }
@@ -48,6 +49,9 @@
 
   /* ---------- البريميوم ---------- */
   const isPro = () => !!(db.pro && db.pro.ok);
+  const TRIAL_DAYS = 3;
+  const trialLeft = () => Math.max(0, Math.ceil((db.trialStart + TRIAL_DAYS * 864e5 - Date.now()) / 864e5));
+  const voiceOK = () => isPro() || trialLeft() > 0;
   const b64u = s => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(s.length / 4) * 4, "=")), c => c.charCodeAt(0));
   async function verify(code) {
     code = (code || "").trim().replace(/^.*#act=/, "").replace(/\s+/g, "");
@@ -110,6 +114,8 @@
       $("#budgetTxt").textContent = `صرفت ${ar(Math.round(pct))}٪ من ميزانية ${ar(db.budget)}` + (pct >= 80 && pct < 100 ? " — قربت تخلّصها" : pct >= 100 ? " — عديت الميزانية" : "");
     } else bb.hidden = true;
     fillWho($("#who"), $("#who").value);
+    const th = $("#trialHint");
+    if (th) { th.hidden = isPro(); th.textContent = trialLeft() > 0 ? `🎤 التسجيل بالصوت مجاني لمدة ${ar(trialLeft())} ${trialLeft() === 1 ? "يوم" : "أيام"} كمان — وبعدها في النسخة الكاملة` : "🔒 التسجيل بالصوت في النسخة الكاملة — الكتابة مجانية دايمًا"; }
     // الفواتير الجاية
     const bl = $("#bills"); bl.innerHTML = "";
     if (isPro()) {
@@ -213,6 +219,7 @@
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   let rec = null, listening = false;
   $("#mic").onclick = () => {
+    if (!voiceOK()) { toast("خلصت تجربة الصوت المجانية — اشترك عشان تكمّل بالصوت 🎤"); go("set"); $("#proBox").scrollIntoView({ behavior: "smooth" }); return; }
     if (!SR) { toast("المتصفح ده مش بيدعم الصوت — استخدم مايك الكيبورد 🎤"); $("#txt").focus(); return; }
     if (listening) { rec.stop(); return; }
     rec = new SR(); rec.lang = "ar-EG"; rec.interimResults = true; rec.continuous = false;

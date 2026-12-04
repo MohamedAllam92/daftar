@@ -29,7 +29,7 @@ h2{font-size:1.4rem;margin:0 0 16px;text-align:center}
 table{width:100%;border-collapse:collapse;font-size:.95rem}th,td{padding:10px;border-bottom:1px solid #E2E8E4;text-align:center}th:first-child,td:first-child{text-align:right}
 .priv{background:#FFF8E6;border-radius:16px;padding:18px;text-align:center}
 .buy{background:var(--a2);border-radius:16px;padding:20px;text-align:center}
-.price{font-size:1.6rem;font-weight:800;color:var(--a)}
+.price{font-size:1.25rem;line-height:1.5;font-weight:800;color:var(--a)}
 details{border-bottom:1px solid #E2E8E4;padding:10px 0}summary{font-weight:700;cursor:pointer}
 footer{text-align:center;color:var(--mu);font-size:.85rem;padding:24px}
 </style>
@@ -40,7 +40,7 @@ footer{text-align:center;color:var(--mu);font-size:.85rem;padding:24px}
   <p>قول مصروفك بالمصري… ويتسجّل لوحده. واعرف فلوسك بتروح فين من غير وجع دماغ.</p>
   <div class="say">🎤 «دفعت ١٥٠ بنزين وعيش بعشرين»</div><br>
   <a class="btn" href="app.html">افتح التطبيق مجانًا</a>
-  <span class="sub">من غير تحميل من أي متجر · ومن غير تسجيل حساب</span>
+  <span class="sub">جرّب الصوت ٣ أيام مجانًا · من غير تحميل من أي متجر · ومن غير تسجيل حساب</span>
 </header>
 
 <section>
@@ -60,7 +60,7 @@ footer{text-align:center;color:var(--mu);font-size:.85rem;padding:24px}
   <ol class="steps">
     <li>افتح <a href="app.html">التطبيق</a> من موبايلك.</li>
     <li>ثبّته على الشاشة الرئيسية: <b>أندرويد</b> من قائمة كروم ⋮ ← «إضافة إلى الشاشة الرئيسية»، و<b>آيفون</b> من زرار المشاركة في سفاري ⬆️ ← «إضافة إلى الشاشة الرئيسية».</li>
-    <li>دوس 🎤 وقول مصروفك، راجعه، ودوس «احفظ».</li>
+    <li>دوس 🎤 وقول مصروفك (أو اكتبه)، راجعه، ودوس «احفظ».</li>
   </ol>
 </section>
 
@@ -68,7 +68,8 @@ footer{text-align:center;color:var(--mu);font-size:.85rem;padding:24px}
   <h2>مجاني ولا مدفوع؟</h2>
   <table>
     <tr><th></th><th>مجاني</th><th>الكامل ⭐</th></tr>
-    <tr><td>تسجيل بالصوت والكتابة بلا حدود</td><td>✅</td><td>✅</td></tr>
+    <tr><td>تسجيل بالكتابة بلا حدود</td><td>✅</td><td>✅</td></tr>
+    <tr><td>تسجيل بالصوت بالعامية 🎤</td><td>تجربة ٣ أيام</td><td>✅</td></tr>
     <tr><td>تقرير التصنيفات وآخر ٦ شهور</td><td>✅</td><td>✅</td></tr>
     <tr><td>نسخة احتياطية واسترجاع</td><td>✅</td><td>✅</td></tr>
     <tr><td>ميزانية شهرية وتنبيه لما تقرب تخلصها</td><td>—</td><td>✅</td></tr>
@@ -106,7 +107,7 @@ footer{text-align:center;color:var(--mu);font-size:.85rem;padding:24px}
 
 <script>
 /* ===== بيانات البيع — بتتعدل هنا بس ===== */
-const SALE = { price: "", whatsapp: "" }; // مثال: price: "٥٠ جنيه مرة واحدة", whatsapp: "2010XXXXXXXX"
+const SALE = { price: "٨٠ جنيه بس بدل ١٥٠ — عرض الإطلاق لأول ١٠٠ مشترك · دفعة واحدة مدى الحياة", whatsapp: "" }; // مثال: price: "٥٠ جنيه مرة واحدة", whatsapp: "2010XXXXXXXX"
 document.getElementById("price").textContent = SALE.price || "";
 if (SALE.whatsapp) {
   const b = document.getElementById("buyBtn"); b.hidden = false;
