@@ -279,18 +279,66 @@
 
   /* ---------- الصوت (من المتصفح نفسه — ببلاش) ---------- */
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  let rec = null, listening = false;
+  // جلسة استماع واحدة بتفضل شغالة لحد ما المستخدم يدوس 🎤 تاني (أو «خلصت ✔»)
+  // بنستخدم جلسات قصيرة (continuous=false) ونعيد تشغيلها لوحدنا عشان نتفادى تكرار الكلام في كروم أندرويد
+  let rec = null, listening = false, wantStop = false, finalTxt = "", base = "", capT = null, restarts = 0;
+  const MAX_MS = 3 * 60 * 1000;
+  const micUI = on => {
+    $("#mic").classList.toggle("rec", on);
+    $("#micBar").hidden = !on;
+    $("#parseBtn").hidden = on;
+  };
+  const joinTxt = (...p) => p.map(x => (x || "").trim()).filter(Boolean).join(" ");
+  function finishVoice() {
+    listening = false; wantStop = true; clearTimeout(capT); capT = null; rec = null; micUI(false);
+    if ($("#txt").value.trim()) doParse();
+  }
+  function startSession() {
+    const r = new SR(); rec = r;
+    r.lang = "ar-EG"; r.interimResults = true; r.continuous = false;
+    let sessFinal = "";
+    r.onresult = ev => {
+      let fin = "", interim = "";
+      for (let i = 0; i < ev.results.length; i++) {
+        const t = ev.results[i][0].transcript;
+        if (ev.results[i].isFinal) fin += " " + t; else interim += " " + t;
+      }
+      sessFinal = fin.trim();
+      $("#txt").value = joinTxt(base, finalTxt, sessFinal, interim);
+    };
+    r.onerror = ev => {
+      if (ev.error === "not-allowed" || ev.error === "service-not-allowed") { wantStop = true; toast("لازم تسمح للمايك من إعدادات المتصفح"); }
+      else if (ev.error === "no-speech" || ev.error === "aborted") { /* سكتة عادية — هنكمّل */ }
+      else if (ev.error === "network") { restarts++; if (restarts > 3) { wantStop = true; toast("الصوت محتاج نت — جرّب تاني أو اكتب"); } }
+      else { wantStop = true; toast("حصلت مشكلة في الصوت، جرّب تاني"); }
+    };
+    r.onend = () => {
+      if (rec !== r) return;
+      finalTxt = joinTxt(finalTxt, sessFinal);
+      $("#txt").value = joinTxt(base, finalTxt);
+      if (wantStop || !listening) { finishVoice(); return; }
+      setTimeout(() => {
+        if (!listening || wantStop) { finishVoice(); return; }
+        try { startSession(); } catch (e) { finishVoice(); }
+      }, 150);
+    };
+    r.start();
+  }
+  function stopVoice() {
+    wantStop = true;
+    if (rec) { try { rec.stop(); } catch (e) { finishVoice(); } }
+    else finishVoice();
+  }
   $("#mic").onclick = () => {
+    if (listening) { stopVoice(); return; }
     if (!voiceOK()) { toast("خلصت تجربة الصوت المجانية — اشترك عشان تكمّل بالصوت 🎤"); go("set"); $("#proBox").scrollIntoView({ behavior: "smooth" }); return; }
     if (!SR) { toast("المتصفح ده مش بيدعم الصوت — استخدم مايك الكيبورد 🎤"); $("#txt").focus(); return; }
-    if (listening) { rec.stop(); return; }
-    rec = new SR(); rec.lang = "ar-EG"; rec.interimResults = true; rec.continuous = false;
-    const base = $("#txt").value ? $("#txt").value + " " : "";
-    rec.onresult = ev => { let s = ""; for (const r of ev.results) s += r[0].transcript; $("#txt").value = base + s; };
-    rec.onerror = ev => { if (ev.error === "not-allowed") toast("لازم تسمح للمايك من إعدادات المتصفح"); else if (ev.error !== "aborted" && ev.error !== "no-speech") toast("حصلت مشكلة في الصوت، جرّب تاني"); };
-    rec.onend = () => { listening = false; $("#mic").classList.remove("rec"); if ($("#txt").value.trim()) doParse(); };
-    try { rec.start(); listening = true; $("#mic").classList.add("rec"); } catch (e) { toast("جرّب تاني"); }
+    base = $("#txt").value.trim(); finalTxt = ""; wantStop = false; restarts = 0;
+    try { startSession(); listening = true; micUI(true); }
+    catch (e) { toast("جرّب تاني"); return; }
+    capT = setTimeout(() => { if (listening) { toast("وقفت التسجيل بعد ٣ دقايق — راجع البنود"); stopVoice(); } }, MAX_MS);
   };
+  $("#micDone").onclick = () => { if (listening) stopVoice(); };
 
   /* ---------- تعديل/مسح بند ---------- */
   document.addEventListener("click", ev => {

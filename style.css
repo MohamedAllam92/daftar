@@ -78,3 +78,8 @@ dialog::backdrop{background:rgba(0,0,0,.4)}
 #devRow[hidden],#devIos[hidden],#codeBox[hidden],#iosBar[hidden],#actPaste[hidden]{display:none}
 #codeBoxTxt{font-family:monospace;font-size:.8rem;word-break:break-all}
 .badge[hidden]{display:none!important}
+
+.micbar{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:6px 0;padding:8px 10px;border-radius:10px;background:var(--out);color:#fff;font-size:.92em;flex-wrap:wrap}
+.micbar[hidden]{display:none}
+.micbar button{background:#fff;color:#222;border:0;border-radius:8px;padding:6px 12px;font-weight:700}
+#parseBtn[hidden]{display:none}
