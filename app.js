@@ -296,14 +296,14 @@
   function startSession() {
     const r = new SR(); rec = r;
     r.lang = "ar-EG"; r.interimResults = true; r.continuous = false;
-    let sessFinal = "";
+    let sessFinal = "", sessInterim = "";
     r.onresult = ev => {
       let fin = "", interim = "";
       for (let i = 0; i < ev.results.length; i++) {
         const t = ev.results[i][0].transcript;
         if (ev.results[i].isFinal) fin += " " + t; else interim += " " + t;
       }
-      sessFinal = fin.trim();
+      sessFinal = fin.trim(); sessInterim = interim.trim();
       $("#txt").value = joinTxt(base, finalTxt, sessFinal, interim);
     };
     r.onerror = ev => {
@@ -314,7 +314,8 @@
     };
     r.onend = () => {
       if (rec !== r) return;
-      finalTxt = joinTxt(finalTxt, sessFinal);
+      // آيفون أحيانًا بيقفل الجلسة من غير ما يعلّم الكلام إنه نهائي — منضيّعش اللي اتقال
+      finalTxt = joinTxt(finalTxt, sessFinal || sessInterim);
       $("#txt").value = joinTxt(base, finalTxt);
       if (wantStop || !listening) { finishVoice(); return; }
       setTimeout(() => {
