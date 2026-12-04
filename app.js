@@ -48,7 +48,9 @@
   const monthEntries = s => db.entries.filter(e => inPeriod(e, s || cur));
 
   /* ---------- البريميوم ---------- */
-  const isPro = () => !!(db.pro && db.pro.ok);
+  const isPro = () => !!(db.pro && db.pro.ok && (db.pro.exp || 0) > Date.now());
+  const proDaysLeft = () => db.pro && db.pro.exp ? Math.ceil((db.pro.exp - Date.now()) / 864e5) : 0;
+  const fmtDate = t => { const d = new Date(t); return ar(d.getDate()) + " " + MONTHS[d.getMonth()] + " " + String(d.getFullYear()).replace(/\d/g, x => "٠١٢٣٤٥٦٧٨٩"[x]); };
   const TRIAL_DAYS = 3;
   const trialLeft = () => Math.max(0, Math.ceil((db.trialStart + TRIAL_DAYS * 864e5 - Date.now()) / 864e5));
   const voiceOK = () => isPro() || trialLeft() > 0;
@@ -67,8 +69,17 @@
   async function activate(code, silent) {
     const info = await verify(code);
     if (!info) { if (!silent) toast("الكود مش صحيح — اتأكد إنك نسخته كامل"); return false; }
-    db.pro = { ok: true, n: info.n || "", at: today(), code: code.trim().replace(/^.*#act=/, "") };
-    save(); render(); toast("اتفعّلت النسخة الكاملة 🎉 شكرًا ليك");
+    const sig = code.trim().replace(/^.*#act=/, "").split(".")[1];
+    db.usedCodes = db.usedCodes || [];
+    if (db.usedCodes.includes(sig)) { if (!silent) toast("الكود ده اتستخدم قبل كده على الموبايل ده"); return false; }
+    const days = Math.min(400, Math.max(1, parseInt(info.d) || 365));
+    const [y, m, d] = String(info.i || today()).split("-").map(Number);
+    const issued = new Date(y, m - 1, d).getTime();
+    if (Date.now() - issued > 30 * 864e5) { if (!silent) toast("الكود ده قديم — اطلب كود جديد"); return false; }
+    const base = Math.max(db.pro && db.pro.exp ? db.pro.exp : 0, Date.now());
+    db.pro = { ok: true, n: info.n || "", at: today(), exp: base + days * 864e5 };
+    db.usedCodes.push(sig); db.usedCodes = db.usedCodes.slice(-20);
+    save(); render(); toast("اتفعّلت النسخة الكاملة لحد " + fmtDate(db.pro.exp) + " 🎉");
     return true;
   }
   function needPro() { if (isPro()) return false; toast("دي ميزة في النسخة الكاملة 🔒"); go("set"); $("#proBox").scrollIntoView({ behavior: "smooth" }); return true; }
@@ -170,8 +181,11 @@
     $("#startDay").value = db.startDay; $("#people").value = db.people.join("، "); $("#budget").value = db.budget || "";
     $("#billList").innerHTML = db.bills.map((b, i) => `<div class="it"><span class="d"><b>${esc(b.name)}</b><small>يوم ${ar(b.day)} من كل شهر</small></span><span class="a">${ar(b.amount)}</span><button data-del="${i}" aria-label="امسح">✕</button></div>`).join("");
     $$("#billList [data-del]").forEach(x => x.onclick = () => { db.bills.splice(+x.dataset.del, 1); save(); renderSet(); });
-    ["#actCode", "#actBtn", "#proBox .feat + .hint"].forEach(s => { const el = $(s); if (el) el.hidden = isPro(); });
-    $("#proState").innerHTML = isPro() ? `<p class="hint">✅ النسخة الكاملة مفعّلة${db.pro.n ? " باسم " + esc(db.pro.n) : ""}. شكرًا لدعمك.</p>` : `<p class="hint">إنت دلوقتي على النسخة المجانية — التسجيل بالصوت والتقارير الأساسية مجانًا وبدون حد.</p>`;
+    const renew = isPro() && proDaysLeft() <= 7;
+    ["#actCode", "#actBtn", "#proBox .feat + .hint"].forEach(s => { const el = $(s); if (el) el.hidden = isPro() && !renew; });
+    $("#proState").innerHTML = isPro()
+      ? `<p class="hint">✅ النسخة الكاملة مفعّلة${db.pro.n ? " باسم " + esc(db.pro.n) : ""} لحد <b>${fmtDate(db.pro.exp)}</b>.${renew ? " فاضل " + ar(proDaysLeft()) + " يوم — جدّد عشان متقفش المميزات." : ""}</p>`
+      : (db.pro && db.pro.exp ? `<p class="hint">⏰ اشتراكك خلص يوم ${fmtDate(db.pro.exp)}. بياناتك كلها موجودة — جدّد عشان ترجع المميزات.</p>` : `<p class="hint">إنت دلوقتي على النسخة المجانية — التسجيل بالكتابة والتقارير الأساسية مجانًا وبدون حد.</p>`);
   }
 
   /* ---------- الإدخال ---------- */
@@ -308,5 +322,6 @@
     if (m) { activate(decodeURIComponent(m[1])); history.replaceState(null, "", location.pathname); }
   }
   checkHash(); window.addEventListener("hashchange", checkHash);
+  if (isPro() && proDaysLeft() <= 7) setTimeout(() => toast("⏰ اشتراكك فاضله " + ar(proDaysLeft()) + " يوم — جدّد من الإعدادات"), 1500);
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 })();

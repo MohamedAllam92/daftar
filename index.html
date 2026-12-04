@@ -12,7 +12,7 @@
 <link rel="icon" href="icon-192.png">
 <style>
 :root{--a:#1E6A4C;--a2:#E8F2EC;--ink:#17201B;--mu:#5E6B63;--y:#F5C451}
-*{box-sizing:border-box}body{margin:0;font-family:"Segoe UI",Tahoma,"Noto Sans Arabic",system-ui,sans-serif;color:var(--ink);background:#fff;line-height:1.7}
+[hidden]{display:none!important}*{box-sizing:border-box}body{margin:0;font-family:"Segoe UI",Tahoma,"Noto Sans Arabic",system-ui,sans-serif;color:var(--ink);background:#fff;line-height:1.7}
 .hero{background:linear-gradient(160deg,#1E6A4C,#134a35);color:#fff;padding:48px 20px 56px;text-align:center}
 .hero h1{font-size:2rem;margin:0 0 8px;line-height:1.3}.hero p{font-size:1.1rem;opacity:.92;margin:0 auto 24px;max-width:520px}
 .say{display:inline-block;background:rgba(255,255,255,.12);border:1px dashed rgba(255,255,255,.5);border-radius:14px;padding:10px 16px;margin-bottom:24px;font-size:1.05rem}
@@ -29,7 +29,7 @@ h2{font-size:1.4rem;margin:0 0 16px;text-align:center}
 table{width:100%;border-collapse:collapse;font-size:.95rem}th,td{padding:10px;border-bottom:1px solid #E2E8E4;text-align:center}th:first-child,td:first-child{text-align:right}
 .priv{background:#FFF8E6;border-radius:16px;padding:18px;text-align:center}
 .buy{background:var(--a2);border-radius:16px;padding:20px;text-align:center}
-.price{font-size:1.25rem;line-height:1.5;font-weight:800;color:var(--a)}
+.price{white-space:pre-line;font-size:1.15rem;line-height:1.7;font-weight:800;color:var(--a)}
 details{border-bottom:1px solid #E2E8E4;padding:10px 0}summary{font-weight:700;cursor:pointer}
 footer{text-align:center;color:var(--mu);font-size:.85rem;padding:24px}
 </style>
@@ -97,17 +97,18 @@ footer{text-align:center;color:var(--mu);font-size:.85rem;padding:24px}
 
 <section>
   <h2>أسئلة بتتكرر</h2>
+  <p style="text-align:center"><a href="help.html">كل الأسئلة والمشاكل وحلولها ←</a></p>
   <details><summary>المايك مش ظاهر أو مش شغال؟</summary><p>الصوت بيعتمد على المتصفح. على أندرويد استخدم كروم. ولو مشتغلش، استخدم زرار المايك اللي في الكيبورد نفسه واتكلم، والتطبيق هيفهم الجملة عادي.</p></details>
   <details><summary>لو غيّرت الموبايل بياناتي هتروح؟</summary><p>اعمل «نسخة احتياطية» من الإعدادات واحفظ الملف (على درايف مثلًا)، وعلى الموبايل الجديد اختار «استرجاع من نسخة».</p></details>
   <details><summary>التصنيف طلع غلط؟</summary><p>غيّره قبل الحفظ، والتطبيق هيفتكر اختيارك المرة الجاية.</p></details>
   <details><summary>محتاج إنترنت؟</summary><p>أول مرة بس عشان يفتح. بعد كده بيشتغل من غير نت، والصوت على بعض الموبايلات ممكن يحتاج نت.</p></details>
 </section>
 
-<footer>دفتر مصروفاتي · صُنع في مصر 🇪🇬</footer>
+<footer><a href="help.html">مساعدة وشروط الاستخدام</a> · دفتر مصروفاتي · صُنع في مصر 🇪🇬</footer>
 
 <script>
 /* ===== بيانات البيع — بتتعدل هنا بس ===== */
-const SALE = { price: "٨٠ جنيه بس بدل ١٥٠ — عرض الإطلاق لأول ١٠٠ مشترك · دفعة واحدة مدى الحياة", whatsapp: "" }; // مثال: price: "٥٠ جنيه مرة واحدة", whatsapp: "2010XXXXXXXX"
+const SALE = { price: "سنة كاملة: ٨٠ جنيه بس بدل ١٥٠ (عرض الإطلاق لأول ١٠٠ مشترك)\nأو ٦ شهور: ٥٠ جنيه", whatsapp: "" }; // مثال: price: "٥٠ جنيه مرة واحدة", whatsapp: "2010XXXXXXXX"
 document.getElementById("price").textContent = SALE.price || "";
 if (SALE.whatsapp) {
   const b = document.getElementById("buyBtn"); b.hidden = false;
