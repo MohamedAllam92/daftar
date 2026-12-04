@@ -1,0 +1,305 @@
+/* دفتر مصروفاتي — كل البيانات على جهاز المستخدم فقط (localStorage). مفيش أي سيرفر. */
+(function () {
+  "use strict";
+  const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
+  const PUB = { kty: "EC", crv: "P-256", x: "lCfUPsYLsSNaW4aJqcUZzVZzy-W2EoYOmOJ55_qO5kY", y: "zgCWwhb2wMcniYDPstK8P4ZKAsMMeejOicHKCoUjhuE" };
+  const K = "daftar.v1";
+  const MONTHS = ["يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو", "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"];
+  const ICONS = Object.fromEntries(Parser.CATS.map(c => [c.name, c.icon]));
+  const ar = n => Number(n || 0).toLocaleString("ar-EG", { maximumFractionDigits: 2 });
+  const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const pad = n => String(n).padStart(2, "0");
+  const iso = d => d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
+  const today = () => iso(new Date());
+  const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+
+  /* ---------- التخزين ---------- */
+  let db;
+  function load() {
+    try { db = JSON.parse(localStorage.getItem(K)) || null; } catch (e) { db = null; }
+    db = Object.assign({ entries: [], startDay: 1, people: ["ليا", "للبيت", "للعيال"], budget: 0, bills: [], pro: null, rules: [], lastBackup: null }, db || {});
+  }
+  function save() {
+    try { localStorage.setItem(K, JSON.stringify(db)); }
+    catch (e) { toast("المساحة مش كفاية — اعمل نسخة احتياطية"); }
+  }
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+
+  /* ---------- الشهر ---------- */
+  let cur; // تاريخ بداية الفترة المعروضة
+  function periodStart(dateStr) {
+    const [y, m, d] = dateStr.split("-").map(Number), s = db.startDay;
+    const st = d >= s ? new Date(y, m - 1, s) : new Date(y, m - 2, s);
+    return iso(st);
+  }
+  function periodEnd(start) {
+    const [y, m, d] = start.split("-").map(Number);
+    return iso(new Date(y, m, d - 1));
+  }
+  function shiftPeriod(start, k) { const [y, m, d] = start.split("-").map(Number); return iso(new Date(y, m - 1 + k, d)); }
+  function label(start) {
+    const [y, m, d] = start.split("-").map(Number);
+    if (d === 1) return MONTHS[m - 1] + " " + ar(y).replace(/٬/g, "");
+    const e = periodEnd(start).split("-").map(Number);
+    return ar(d) + " " + MONTHS[m - 1] + " – " + ar(e[2]) + " " + MONTHS[e[1] - 1];
+  }
+  const inPeriod = (e, s) => e.date >= s && e.date <= periodEnd(s);
+  const monthEntries = s => db.entries.filter(e => inPeriod(e, s || cur));
+
+  /* ---------- البريميوم ---------- */
+  const isPro = () => !!(db.pro && db.pro.ok);
+  const b64u = s => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(s.length / 4) * 4, "=")), c => c.charCodeAt(0));
+  async function verify(code) {
+    code = (code || "").trim().replace(/^.*#act=/, "").replace(/\s+/g, "");
+    const [p, s] = code.split(".");
+    if (!p || !s || !crypto.subtle) return null;
+    try {
+      const key = await crypto.subtle.importKey("jwk", PUB, { name: "ECDSA", namedCurve: "P-256" }, false, ["verify"]);
+      const ok = await crypto.subtle.verify({ name: "ECDSA", hash: "SHA-256" }, key, b64u(s), new TextEncoder().encode(p));
+      if (!ok) return null;
+      return JSON.parse(new TextDecoder().decode(b64u(p)));
+    } catch (e) { return null; }
+  }
+  async function activate(code, silent) {
+    const info = await verify(code);
+    if (!info) { if (!silent) toast("الكود مش صحيح — اتأكد إنك نسخته كامل"); return false; }
+    db.pro = { ok: true, n: info.n || "", at: today(), code: code.trim().replace(/^.*#act=/, "") };
+    save(); render(); toast("اتفعّلت النسخة الكاملة 🎉 شكرًا ليك");
+    return true;
+  }
+  function needPro() { if (isPro()) return false; toast("دي ميزة في النسخة الكاملة 🔒"); go("set"); $("#proBox").scrollIntoView({ behavior: "smooth" }); return true; }
+
+  /* ---------- واجهة ---------- */
+  let tt;
+  function toast(m) { const t = $("#toast"); t.textContent = m; t.classList.add("on"); clearTimeout(tt); tt = setTimeout(() => t.classList.remove("on"), 2600); }
+  function go(v) {
+    $$(".view").forEach(x => x.classList.toggle("on", x.id === "v-" + v));
+    $$(".tabs button").forEach(b => b.classList.toggle("on", b.dataset.v === v));
+    window.scrollTo(0, 0); render();
+  }
+  $$(".tabs button").forEach(b => b.onclick = () => go(b.dataset.v));
+  $("#mPrev").onclick = () => { cur = shiftPeriod(cur, -1); render(); };
+  $("#mNext").onclick = () => { cur = shiftPeriod(cur, 1); render(); };
+
+  function itemHTML(e) {
+    const ic = e.type === "in" ? "💰" : (ICONS[e.cat] || "🧾");
+    return `<li class="it" data-id="${e.id}"><span class="ic">${ic}</span><span class="d"><b>${esc(e.desc)}</b><small>${esc(e.cat)}${e.who ? " · " + esc(e.who) : ""}</small></span><span class="a ${e.type}">${e.type === "in" ? "+" : ""}${ar(e.amount)}</span></li>`;
+  }
+  function fillWho(sel, val) {
+    sel.innerHTML = `<option value="">لمين؟</option>` + db.people.map(p => `<option ${p === val ? "selected" : ""}>${esc(p)}</option>`).join("");
+  }
+  function catOptions(type, val) {
+    const list = type === "in" ? Parser.INC_CATS : Parser.CATS.map(c => c.name).concat("متنوع");
+    return list.map(c => `<option ${c === val ? "selected" : ""}>${esc(c)}</option>`).join("");
+  }
+
+  function render() {
+    document.body.classList.toggle("pro", isPro());
+    $("#proBadge").hidden = !isPro();
+    $("#mLabel").textContent = label(cur);
+    const es = monthEntries();
+    const tin = es.filter(e => e.type === "in").reduce((a, e) => a + e.amount, 0);
+    const tout = es.filter(e => e.type === "out").reduce((a, e) => a + e.amount, 0);
+    $("#sIn").textContent = ar(tin); $("#sOut").textContent = ar(tout); $("#sLeft").textContent = ar(tin - tout);
+    // الميزانية
+    const bb = $("#budgetBar");
+    if (isPro() && db.budget > 0) {
+      bb.hidden = false; const pct = Math.min(100, tout / db.budget * 100);
+      $("#budgetFill").style.width = pct + "%";
+      $("#budgetFill").style.background = pct >= 100 ? "var(--out)" : pct >= 80 ? "var(--warn)" : "var(--accent)";
+      $("#budgetTxt").textContent = `صرفت ${ar(Math.round(pct))}٪ من ميزانية ${ar(db.budget)}` + (pct >= 80 && pct < 100 ? " — قربت تخلّصها" : pct >= 100 ? " — عديت الميزانية" : "");
+    } else bb.hidden = true;
+    fillWho($("#who"), $("#who").value);
+    // الفواتير الجاية
+    const bl = $("#bills"); bl.innerHTML = "";
+    if (isPro()) {
+      const d = new Date().getDate(), last = new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0).getDate();
+      db.bills.forEach(b => {
+        let diff = b.day - d; if (diff < 0) diff += last;
+        if (diff <= 3) bl.insertAdjacentHTML("beforeend", `<div class="bill"><span>⏰ ${esc(b.name)} — ${diff === 0 ? "النهارده" : "بعد " + ar(diff) + " يوم"}</span><b>${ar(b.amount)}</b></div>`);
+      });
+    }
+    // آخر الحاجات
+    const rec = [...db.entries].sort((a, b) => b.ts - a.ts).slice(0, 8);
+    $("#recent").innerHTML = rec.length ? rec.map(itemHTML).join("") : `<li class="empty">لسه مفيش حاجة. دوس 🎤 وقول مثلًا «دفعت ٥٠ مواصلات».</li>`;
+    if ($("#v-log").classList.contains("on")) renderLog();
+    if ($("#v-rep").classList.contains("on")) renderRep();
+    if ($("#v-set").classList.contains("on")) renderSet();
+  }
+
+  function renderLog() {
+    const q = Parser.norm($("#search").value);
+    let es = monthEntries().filter(e => !q || Parser.norm(e.desc + " " + e.cat + " " + (e.who || "")).includes(q));
+    es.sort((a, b) => b.date.localeCompare(a.date) || b.ts - a.ts);
+    const by = {}; es.forEach(e => (by[e.date] = by[e.date] || []).push(e));
+    $("#log").innerHTML = Object.keys(by).map(d => {
+      const out = by[d].filter(e => e.type === "out").reduce((a, e) => a + e.amount, 0);
+      const [y, m, dd] = d.split("-").map(Number);
+      const wd = new Date(y, m - 1, dd).toLocaleDateString("ar-EG", { weekday: "long" });
+      return `<div class="day"><span>${wd} ${ar(dd)} ${MONTHS[m - 1]}</span><span>مصروف: ${ar(out)}</span></div><ul class="list">${by[d].map(itemHTML).join("")}</ul>`;
+    }).join("") || `<p class="empty">مفيش حاجة في الفترة دي.</p>`;
+  }
+
+  function bars(map, total) {
+    const arr = Object.entries(map).sort((a, b) => b[1] - a[1]);
+    if (!arr.length) return `<p class="empty">مفيش مصروفات.</p>`;
+    return arr.map(([k, v]) => `<div class="rbar"><div class="t"><span>${ICONS[k] || ""} ${esc(k)}</span><b>${ar(v)} <small>(${ar(Math.round(v / total * 100))}٪)</small></b></div><div class="bar"><i style="width:${v / total * 100}%"></i></div></div>`).join("");
+  }
+  function renderRep() {
+    const out = monthEntries().filter(e => e.type === "out"), total = out.reduce((a, e) => a + e.amount, 0) || 1;
+    const byCat = {}, byWho = {};
+    out.forEach(e => { byCat[e.cat] = (byCat[e.cat] || 0) + e.amount; const w = e.who || "مش محدد"; byWho[w] = (byWho[w] || 0) + e.amount; });
+    $("#repCat").innerHTML = bars(byCat, total);
+    $("#repWho").innerHTML = isPro() ? bars(byWho, total) : `<p class="hint">اعرف كل مليم راح فين: ليك ولا للبيت ولا للعيال — في النسخة الكاملة.</p>`;
+    let s = shiftPeriod(cur, -5), rows = [], mx = 1;
+    for (let i = 0; i < 6; i++) {
+      const es = monthEntries(s);
+      const o = es.filter(e => e.type === "out").reduce((a, e) => a + e.amount, 0), n = es.filter(e => e.type === "in").reduce((a, e) => a + e.amount, 0);
+      rows.push([label(s), n, o]); mx = Math.max(mx, o, n); s = shiftPeriod(s, 1);
+    }
+    $("#repMonths").innerHTML = rows.map(([l, n, o]) => `<div class="rbar"><div class="t"><span>${l}</span><small><span style="color:var(--in)">دخل ${ar(n)}</span> · <span style="color:var(--out)">صرف ${ar(o)}</span></small></div><div class="bar"><i style="width:${o / mx * 100}%;background:var(--out)"></i></div></div>`).join("");
+  }
+
+  function renderSet() {
+    $("#startDay").value = db.startDay; $("#people").value = db.people.join("، "); $("#budget").value = db.budget || "";
+    $("#billList").innerHTML = db.bills.map((b, i) => `<div class="it"><span class="d"><b>${esc(b.name)}</b><small>يوم ${ar(b.day)} من كل شهر</small></span><span class="a">${ar(b.amount)}</span><button data-del="${i}" aria-label="امسح">✕</button></div>`).join("");
+    $$("#billList [data-del]").forEach(x => x.onclick = () => { db.bills.splice(+x.dataset.del, 1); save(); renderSet(); });
+    ["#actCode", "#actBtn", "#proBox .feat + .hint"].forEach(s => { const el = $(s); if (el) el.hidden = isPro(); });
+    $("#proState").innerHTML = isPro() ? `<p class="hint">✅ النسخة الكاملة مفعّلة${db.pro.n ? " باسم " + esc(db.pro.n) : ""}. شكرًا لدعمك.</p>` : `<p class="hint">إنت دلوقتي على النسخة المجانية — التسجيل بالصوت والتقارير الأساسية مجانًا وبدون حد.</p>`;
+  }
+
+  /* ---------- الإدخال ---------- */
+  $("#date").value = today();
+  let pending = [];
+  function showPreview() {
+    const pv = $("#preview");
+    if (!pending.length) { pv.innerHTML = ""; return; }
+    pv.innerHTML = `<div class="pv">${pending.map((p, i) => `<div class="p" data-i="${i}">
+      <input data-f="desc" value="${esc(p.desc)}" aria-label="البند">
+      <input data-f="amount" type="number" inputmode="decimal" value="${p.amount}" aria-label="المبلغ">
+      <select data-f="cat">${catOptions(p.type, p.cat)}</select>
+      <select data-f="type"><option value="out" ${p.type === "out" ? "selected" : ""}>مصروف</option><option value="in" ${p.type === "in" ? "selected" : ""}>دخل</option></select></div>`).join("")}
+      <div class="acts"><button id="pvSave" class="primary" type="button">احفظ ${pending.length > 1 ? "(" + ar(pending.length) + ")" : ""}</button><button id="pvCancel" type="button">إلغاء</button></div></div>`;
+    $$("#preview .p").forEach(row => row.querySelectorAll("[data-f]").forEach(inp => inp.onchange = () => {
+      const p = pending[+row.dataset.i], f = inp.dataset.f;
+      p[f] = f === "amount" ? parseFloat(inp.value) || 0 : inp.value;
+      if (f === "type") { p.cat = Parser.guessCat(p.desc, p.type === "in"); showPreview(); }
+      if (f === "cat") learn(p.desc, p.cat);
+    }));
+    $("#pvSave").onclick = commit;
+    $("#pvCancel").onclick = () => { pending = []; showPreview(); };
+  }
+  function learn(desc, cat) {
+    const k = Parser.norm(desc).split(" ").filter(w => w.length > 2).pop();
+    if (!k) return;
+    db.rules = db.rules.filter(r => r.k !== k); db.rules.unshift({ k, c: cat }); db.rules = db.rules.slice(0, 300); save();
+  }
+  function doParse() {
+    const t = $("#txt").value.trim(); if (!t) { toast("قول أو اكتب المصروف الأول"); return; }
+    pending = Parser.parse(t, { rules: db.rules });
+    if (!pending.length) { toast("مش لاقي مبلغ في الكلام — قول الرقم كمان"); return; }
+    showPreview();
+  }
+  function commit() {
+    const date = $("#date").value || today(), who = $("#who").value;
+    pending.filter(p => p.amount > 0).forEach(p => db.entries.push({ id: uid(), ts: Date.now(), date, amount: p.amount, desc: p.desc, cat: p.cat, type: p.type, who }));
+    save(); toast("اتسجّل ✔"); pending = []; $("#txt").value = ""; showPreview();
+    cur = periodStart(date); render(); backupNudge();
+  }
+  $("#parseBtn").onclick = doParse;
+  $("#txt").addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); doParse(); } });
+
+  /* ---------- الصوت (من المتصفح نفسه — ببلاش) ---------- */
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  let rec = null, listening = false;
+  $("#mic").onclick = () => {
+    if (!SR) { toast("المتصفح ده مش بيدعم الصوت — استخدم مايك الكيبورد 🎤"); $("#txt").focus(); return; }
+    if (listening) { rec.stop(); return; }
+    rec = new SR(); rec.lang = "ar-EG"; rec.interimResults = true; rec.continuous = false;
+    const base = $("#txt").value ? $("#txt").value + " " : "";
+    rec.onresult = ev => { let s = ""; for (const r of ev.results) s += r[0].transcript; $("#txt").value = base + s; };
+    rec.onerror = ev => { if (ev.error === "not-allowed") toast("لازم تسمح للمايك من إعدادات المتصفح"); else if (ev.error !== "aborted" && ev.error !== "no-speech") toast("حصلت مشكلة في الصوت، جرّب تاني"); };
+    rec.onend = () => { listening = false; $("#mic").classList.remove("rec"); if ($("#txt").value.trim()) doParse(); };
+    try { rec.start(); listening = true; $("#mic").classList.add("rec"); } catch (e) { toast("جرّب تاني"); }
+  };
+
+  /* ---------- تعديل/مسح بند ---------- */
+  document.addEventListener("click", ev => {
+    const li = ev.target.closest(".it[data-id]"); if (!li) return;
+    const e = db.entries.find(x => x.id === li.dataset.id); if (!e) return;
+    const f = $("#dlgForm");
+    f.innerHTML = `<h3>تعديل</h3><input name="desc" value="${esc(e.desc)}"><input name="amount" type="number" inputmode="decimal" value="${e.amount}">
+      <select name="type"><option value="out" ${e.type === "out" ? "selected" : ""}>مصروف</option><option value="in" ${e.type === "in" ? "selected" : ""}>دخل</option></select>
+      <select name="cat">${catOptions(e.type, e.cat)}</select><select name="who"></select><input name="date" type="date" value="${e.date}">
+      <div class="row"><button value="save" class="primary">احفظ</button><button value="del" class="danger">امسح</button><button value="x">إلغاء</button></div>`;
+    fillWho(f.who, e.who);
+    const dlg = $("#dlg");
+    dlg.onclose = () => {
+      if (dlg.returnValue === "save") {
+        Object.assign(e, { desc: f.desc.value, amount: parseFloat(f.amount.value) || 0, type: f.type.value, cat: f.cat.value, who: f.who.value, date: f.date.value || e.date });
+        learn(e.desc, e.cat);
+      } else if (dlg.returnValue === "del") { if (!confirm("تمسح البند ده؟")) return; db.entries = db.entries.filter(x => x !== e); }
+      else return;
+      save(); render();
+    };
+    dlg.showModal();
+  });
+
+  /* ---------- الإعدادات ---------- */
+  $("#startDay").onchange = () => { db.startDay = Math.min(28, Math.max(1, parseInt($("#startDay").value) || 1)); save(); cur = periodStart(today()); render(); };
+  $("#people").onchange = () => { db.people = $("#people").value.split(/[،,]/).map(s => s.trim()).filter(Boolean); save(); render(); };
+  $("#budget").onchange = () => { if (needPro()) { $("#budget").value = ""; return; } db.budget = parseFloat($("#budget").value) || 0; save(); render(); };
+  $("#bAdd").onclick = () => {
+    if (needPro()) return;
+    const n = $("#bName").value.trim(), a = parseFloat($("#bAmt").value), d = parseInt($("#bDay").value);
+    if (!n || !(d >= 1 && d <= 31)) { toast("اكتب الاسم واليوم"); return; }
+    db.bills.push({ name: n, amount: a || 0, day: d }); save(); $("#bName").value = $("#bAmt").value = $("#bDay").value = ""; renderSet();
+  };
+  function download(name, text, type) {
+    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name;
+    document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  }
+  $("#backup").onclick = () => {
+    download("daftar-backup-" + today() + ".json", JSON.stringify(db), "application/json");
+    db.lastBackup = today(); save(); toast("اتحفظت النسخة — خليها في مكان أمان (درايف مثلًا)");
+  };
+  $("#restore").onchange = ev => {
+    const file = ev.target.files[0]; if (!file) return;
+    const r = new FileReader();
+    r.onload = () => {
+      try {
+        const d = JSON.parse(r.result); if (!Array.isArray(d.entries)) throw 0;
+        if (!confirm("هيتم استبدال البيانات الحالية بالنسخة دي. موافق؟")) return;
+        const pro = db.pro; db = Object.assign(db, d); if (!db.pro && pro) db.pro = pro;
+        save(); cur = periodStart(today()); render(); toast("اترجعت البيانات ✔");
+      } catch (e) { toast("الملف ده مش نسخة احتياطية صحيحة"); }
+    };
+    r.readAsText(file); ev.target.value = "";
+  };
+  $("#csv").onclick = () => {
+    if (needPro()) return;
+    const rows = [["التاريخ", "البند", "التصنيف", "لمين", "دخل", "مصروف"]];
+    monthEntries().sort((a, b) => a.date.localeCompare(b.date)).forEach(e => rows.push([e.date, e.desc, e.cat, e.who || "", e.type === "in" ? e.amount : "", e.type === "out" ? e.amount : ""]));
+    const csv = "﻿" + rows.map(r => r.map(c => `"${String(c).replace(/"/g, '""')}"`).join(",")).join("\r\n");
+    download("masrofaty-" + cur + ".csv", csv, "text/csv;charset=utf-8");
+  };
+  $("#wipe").onclick = () => { if (confirm("هتمسح كل المصروفات والإعدادات من الجهاز ده. متأكد؟") && confirm("آخر تأكيد — مفيش رجوع.")) { const pro = db.pro; localStorage.removeItem(K); load(); db.pro = pro; save(); cur = periodStart(today()); render(); } };
+  $("#actBtn").onclick = () => activate($("#actCode").value);
+  $("#search").oninput = renderLog;
+
+  function backupNudge() {
+    const n = db.entries.length;
+    if (n >= 30 && (!db.lastBackup || (Date.now() - new Date(db.lastBackup)) > 30 * 864e5) && !sessionStorage.getItem("nudged")) {
+      sessionStorage.setItem("nudged", 1); setTimeout(() => toast("💾 فكّرك تعمل نسخة احتياطية من الإعدادات"), 2800);
+    }
+  }
+
+  /* ---------- بداية ---------- */
+  load(); cur = periodStart(today()); render();
+  function checkHash() {
+    const m = location.hash.match(/act=([^&]+)/);
+    if (m) { activate(decodeURIComponent(m[1])); history.replaceState(null, "", location.pathname); }
+  }
+  checkHash(); window.addEventListener("hashchange", checkHash);
+  if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+})();
