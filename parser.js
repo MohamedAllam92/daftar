@@ -90,6 +90,7 @@
       for (const [c, ks] of INC_CATS) if (ks.some(k => t.includes(" " + k) || t.includes(k + " "))) return c;
       return "دخل آخر";
     }
+    if (/(^|\s)(و|ب|ال)?(قسط|اقساط|تقسيط|جمعيه)(\s|$)/.test(t)) return "أقساط وجمعيات";
     let best = null, bestLen = 0;
     for (const [c, , ks] of CATS) for (const k of ks) {
       const kk = norm(k);
@@ -103,7 +104,7 @@
   function parse(text, opts) {
     opts = opts || {};
     const custom = opts.rules || [];
-    const raw = norm(text).replace(/[،,؛;.\n]+/g, " ، ");
+    const raw = norm(text).replace(/(\d)\.(\d)/g, "$1\u0001$2").replace(/[،,؛;.\n]+/g, " ، ").replace(/\u0001/g, ".");
     const words = raw.split(/\s+/).filter(Boolean);
     const amounts = [];
     for (let i = 0; i < words.length;) {
@@ -114,6 +115,14 @@
       if (r && r.v > 0) { amounts.push({ s: i, e: r.end, v: r.v }); i = r.end; } else i++;
     }
     if (!amounts.length) return [];
+    // «واحد شاي بعشرة» / «٣ قهوه بـ ٦٠»: الرقم الأول عدد مش مبلغ
+    for (let k = amounts.length - 2; k >= 0; k--) {
+      const A = amounts[k], B = amounts[k + 1], gap = words.slice(A.e, B.s);
+      const priced = /^ب./.test(words[B.s]) || gap[gap.length - 1] === "ب";
+      const sep = gap.some(w => w === "،" || (/^و./.test(w) && !numWord(w)));
+      const descGap = gap.filter(w => w !== "ب");
+      if (priced && !sep && descGap.length >= 1 && descGap.length <= 3 && A.v <= 20 && Number.isInteger(A.v)) amounts.splice(k, 1);
+    }
     // حدود كل بند
     const cuts = [0];
     for (let k = 1; k < amounts.length; k++) {
@@ -142,13 +151,13 @@
         if (w === "،") return false;
         const ww = w.replace(/^و(?=..)/, "");
         return !STOP.has(w) && !STOP.has(ww) && !FILLER_AFTER.has(ww);
-      }).map(w => w.replace(/^و(?=...)/, "").replace(/^ب(?=ال)/, ""));
+      }).map(w => numWord(w) ? w : w.replace(/^و(?=...)/, "").replace(/^ب(?=ال)/, ""));
       const tWhole = " " + segText + " ";
       const income = INCOME_WORDS.some(iw => tWhole.includes(" " + iw + " ") || tWhole.includes(" و" + iw + " "));
       let desc = descWords.join(" ").trim();
       if (!desc) desc = income ? "دخل" : "مصروف";
       let cat = null;
-      for (const r of custom) if (r.k && (" " + norm(desc) + " ").includes(norm(r.k))) { cat = r.c; break; }
+      for (const r of custom) if (r && r.k && (" " + norm(desc) + " ").includes(norm(String(r.k)))) { cat = String(r.c); break; }
       items.push({ amount: Math.round(a.v * 100) / 100, desc, type: income ? "in" : "out", cat: cat || guessCat(desc, income) });
     });
     return items;

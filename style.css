@@ -64,3 +64,17 @@ dialog::backdrop{background:rgba(0,0,0,.4)}
 #toast.on{opacity:1}
 .empty{color:var(--muted);text-align:center;padding:20px}
 .ver{color:var(--muted);text-align:center;font-size:.8rem}
+.brand{white-space:nowrap;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.month{flex-shrink:0}
+#mLabel{white-space:nowrap}
+@media (max-width:380px){.brand{font-size:1rem}.badge{padding:1px 5px;font-size:.66rem}.month{font-size:.82rem;gap:4px}}
+.month button{display:grid;place-items:center;padding:0;line-height:1}
+@media (max-width:340px){.badge{font-size:0;padding:0;background:none;display:inline-block;vertical-align:middle}.badge::after{content:"⭐";font-size:.75rem}.brand{font-size:.92rem}.month{font-size:.78rem}.month button{width:26px;height:26px}}
+.iosbar{display:flex;gap:8px;align-items:flex-start;background:#FFF6E3;color:#5a3d00;border-bottom:1px solid #F0D7A0;padding:10px 12px;font-size:.88rem;line-height:1.6}
+.iosbar span{flex:1}.iosbar button{background:none;border:0;color:inherit;padding:0 4px;font-size:1rem}
+.warnbox{background:#FFF6E3;color:#5a3d00;border:1px solid #F0D7A0;border-radius:12px;padding:10px}
+.warnbox .hint{color:#5a3d00}
+.devrow{display:flex;flex-direction:column;gap:6px}
+#devRow[hidden],#devIos[hidden],#codeBox[hidden],#iosBar[hidden],#actPaste[hidden]{display:none}
+#codeBoxTxt{font-family:monospace;font-size:.8rem;word-break:break-all}
+.badge[hidden]{display:none!important}

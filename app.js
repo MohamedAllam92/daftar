@@ -13,12 +13,19 @@
   const iso = d => d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
   const today = () => iso(new Date());
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+  /* الآيفون: الأيقونة على الشاشة الرئيسية ليها تخزين منفصل عن سفاري (بيانات ورقم جهاز واشتراك مختلفين) */
+  const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  const STANDALONE = navigator.standalone === true || (window.matchMedia && matchMedia("(display-mode: standalone)").matches);
+  const IOS_BROWSER = IOS && !STANDALONE;
+  const canPaste = !!(navigator.clipboard && navigator.clipboard.readText);
 
   /* ---------- التخزين ---------- */
   let db;
   function load() {
     try { db = JSON.parse(localStorage.getItem(K)) || null; } catch (e) { db = null; }
     db = Object.assign({ entries: [], startDay: 1, people: ["ليا", "للبيت", "للعيال"], budget: 0, bills: [], pro: null, rules: [], lastBackup: null, trialStart: null }, db || {});
+    if (!Array.isArray(db.rules)) db.rules = [];
+    db.rules = db.rules.filter(r => r && typeof r.k === "string" && typeof r.c === "string");
     loadLic();
     if (Array.isArray(db.usedCodes)) { lic.used = [...new Set(lic.used.concat(db.usedCodes))].slice(-200); }
     if (db.trialStart && db.trialStart < lic.trialStart) lic.trialStart = db.trialStart;
@@ -86,7 +93,7 @@
     const info = await verify(code);
     if (!info) { if (!silent) toast("الكود مش صحيح — اتأكد إنك نسخته كامل"); return false; }
     const clean = cleanCode(code), sig = clean.split(".")[1];
-    if (info.dev && info.dev !== lic.dev) { if (!silent) toast("الكود ده متعمل لموبايل تاني — ابعت رقم جهازك اللي في الإعدادات واطلب كود جديد"); return false; }
+    if (info.dev && info.dev !== lic.dev) { if (!silent && !STANDALONE) { showCodeBox(clean); return false; } if (!silent) toast("الكود ده متعمل لموبايل تاني — ابعت رقم جهازك اللي في الإعدادات واطلب كود جديد"); return false; }
     if (lic.used.includes(sig)) { if (!silent) toast("الكود ده اتستخدم قبل كده على الموبايل ده"); return false; }
     const days = Math.min(400, Math.max(1, parseInt(info.d) || 365));
     const [y, m, d] = String(info.i || today()).split("-").map(Number);
@@ -112,6 +119,12 @@
       }
     } catch (e) { ok = false; }
     if (!ok) { db.pro = null; save(); render(); }
+  }
+  /* الكود وصل لمتصفح غير اللي فيه التطبيق (مثلًا سفاري بدل الأيقونة): نعرضه للنسخ بدل رسالة خطأ */
+  function showCodeBox(code) {
+    const b = $("#codeBox"); if (!b) return;
+    $("#codeBoxTxt").value = code; b.hidden = false;
+    go("set"); b.scrollIntoView({ behavior: "smooth", block: "center" });
   }
   function needPro() { if (isPro()) return false; toast("دي ميزة في النسخة الكاملة 🔒"); go("set"); $("#proBox").scrollIntoView({ behavior: "smooth" }); return true; }
 
@@ -163,7 +176,7 @@
     if (isPro()) {
       const d = new Date().getDate(), last = new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0).getDate();
       db.bills.forEach(b => {
-        let diff = b.day - d; if (diff < 0) diff += last;
+        const bd = Math.min(b.day, last); let diff = bd - d; if (diff < 0) diff += last;
         if (diff <= 3) bl.insertAdjacentHTML("beforeend", `<div class="bill"><span>⏰ ${esc(b.name)} — ${diff === 0 ? "النهارده" : "بعد " + ar(diff) + " يوم"}</span><b>${ar(b.amount)}</b></div>`);
       });
     }
@@ -213,8 +226,9 @@
     $("#billList").innerHTML = db.bills.map((b, i) => `<div class="it"><span class="d"><b>${esc(b.name)}</b><small>يوم ${ar(b.day)} من كل شهر</small></span><span class="a">${ar(b.amount)}</span><button data-del="${i}" aria-label="امسح">✕</button></div>`).join("");
     $$("#billList [data-del]").forEach(x => x.onclick = () => { db.bills.splice(+x.dataset.del, 1); save(); renderSet(); });
     const renew = isPro() && proDaysLeft() <= 7;
-    ["#actCode", "#actBtn", "#proBox .feat + .hint"].forEach(s => { const el = $(s); if (el) el.hidden = isPro() && !renew; });
-    $("#devId").textContent = lic.dev;
+    ["#actCode", "#actBtn", "#actPaste", "label[for=actCode]", "#proBox .feat + .hint"].forEach(s => { const el = $(s); if (el && !(s === "#actPaste" && !canPaste)) el.hidden = isPro() && !renew; });
+    $("#devId").textContent = IOS_BROWSER ? "—" : lic.dev;
+    $("#devRow").hidden = IOS_BROWSER; $("#devIos").hidden = !IOS_BROWSER;
     $("#proState").innerHTML = isPro()
       ? `<p class="hint">✅ النسخة الكاملة مفعّلة${db.pro.n ? " باسم " + esc(db.pro.n) : ""} لحد <b>${fmtDate(db.pro.exp)}</b>.${renew ? " فاضل " + ar(proDaysLeft()) + " يوم — جدّد عشان متقفش المميزات." : ""}</p>`
       : (db.pro && db.pro.exp ? `<p class="hint">⏰ اشتراكك خلص يوم ${fmtDate(db.pro.exp)}. بياناتك كلها موجودة — جدّد عشان ترجع المميزات.</p>` : `<p class="hint">إنت دلوقتي على النسخة المجانية — التسجيل بالكتابة والتقارير الأساسية مجانًا وبدون حد.</p>`);
@@ -254,7 +268,9 @@
   }
   function commit() {
     const date = $("#date").value || today(), who = $("#who").value;
-    pending.filter(p => p.amount > 0).forEach(p => db.entries.push({ id: uid(), ts: Date.now(), date, amount: p.amount, desc: p.desc, cat: p.cat, type: p.type, who }));
+    const ok = pending.filter(p => p.amount > 0);
+    if (!ok.length) { toast("مفيش مبلغ يتسجّل — اكتب المبلغ"); return; }
+    ok.forEach(p => db.entries.push({ id: uid(), ts: Date.now(), date, amount: p.amount, desc: p.desc, cat: p.cat, type: p.type, who }));
     save(); toast("اتسجّل ✔"); pending = []; $("#txt").value = ""; showPreview();
     cur = periodStart(date); render(); backupNudge();
   }
@@ -286,6 +302,7 @@
       <select name="cat">${catOptions(e.type, e.cat)}</select><select name="who"></select><input name="date" type="date" value="${e.date}">
       <div class="row"><button value="save" class="primary">احفظ</button><button value="del" class="danger">امسح</button><button value="x">إلغاء</button></div>`;
     fillWho(f.who, e.who);
+    f.type.onchange = () => { f.cat.innerHTML = catOptions(f.type.value, ""); f.cat.value = Parser.guessCat(f.desc.value, f.type.value === "in"); };
     const dlg = $("#dlg");
     dlg.onclose = () => {
       if (dlg.returnValue === "save") {
@@ -333,6 +350,7 @@
         }));
         if (d.people && !Array.isArray(d.people)) delete d.people;
         if (d.rules && !Array.isArray(d.rules)) delete d.rules;
+        if (Array.isArray(d.rules)) d.rules = d.rules.filter(r => r && typeof r.k === "string" && typeof r.c === "string").slice(0, 300);
         if (d.bills && !Array.isArray(d.bills)) delete d.bills;
         if (Array.isArray(d.bills)) d.bills = d.bills.map(b => ({ name: String(b.name ?? ""), day: Math.min(31, Math.max(1, parseInt(b.day) || 1)), amount: Number(b.amount) || 0 }));
         if (Array.isArray(d.people)) d.people = d.people.map(String);
@@ -351,7 +369,20 @@
     download("masrofaty-" + cur + ".csv", csv, "text/csv;charset=utf-8");
   };
   $("#wipe").onclick = () => { if (confirm("هتمسح كل المصروفات والإعدادات من الجهاز ده. متأكد؟") && confirm("آخر تأكيد — مفيش رجوع.")) { const pro = db.pro; localStorage.removeItem(K); load(); db.pro = pro; save(); cur = periodStart(today()); render(); } };
-  $("#actBtn").onclick = () => activate($("#actCode").value);
+  $("#actBtn").onclick = () => { if (!$("#actCode").value.trim()) { toast("الصق كود التفعيل الأول"); return; } activate($("#actCode").value).then(ok => { if (ok) $("#actCode").value = ""; }); };
+  function copyTxt(t, msg) {
+    const done = () => toast(msg);
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t).then(done, () => fallback());
+    else fallback();
+    function fallback() { const x = document.createElement("textarea"); x.value = t; document.body.appendChild(x); x.select(); try { document.execCommand("copy"); done(); } catch (e) { toast("علّم على الرقم وانسخه بإيدك"); } x.remove(); }
+  }
+  $("#devCopy").onclick = () => copyTxt(lic.dev, "اتنسخ رقم جهازك ✔ ابعته في رسالة الاشتراك");
+  const pb = $("#actPaste");
+  if (canPaste) pb.onclick = () => navigator.clipboard.readText().then(t => { $("#actCode").value = (t || "").trim(); if ($("#actCode").value) activate($("#actCode").value).then(ok => { if (ok) $("#actCode").value = ""; }); else toast("مفيش حاجة منسوخة"); }, () => { toast("الصق الكود في الخانة بإيدك (دوسة طويلة ← لصق)"); $("#actCode").focus(); });
+  else pb.hidden = true;
+  $("#codeCopy").onclick = () => copyTxt($("#codeBoxTxt").value, "اتنسخ الكود ✔ افتح التطبيق من الأيقونة ← الإعدادات ← الصقه ← فعّل");
+  if (IOS_BROWSER && !sessionStorage.getItem("iosBarX")) $("#iosBar").hidden = false;
+  $("#iosBarX").onclick = () => { $("#iosBar").hidden = true; sessionStorage.setItem("iosBarX", 1); };
   $("#search").oninput = renderLog;
 
   function backupNudge() {
