@@ -1,9 +1,10 @@
-/* دفتر مصروفاتي — كل البيانات على جهاز المستخدم فقط (localStorage). مفيش أي سيرفر. */
+/* دفتر مصروفاتي — المصروفات على جهاز المستخدم فقط (localStorage). مفيش سيرفر خاص بالتطبيق. التعرّف على الصوت بيتم بخدمة الموبايل (جوجل/أبل). */
 (function () {
   "use strict";
   const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
   const PUB = { kty: "EC", crv: "P-256", x: "lCfUPsYLsSNaW4aJqcUZzVZzy-W2EoYOmOJ55_qO5kY", y: "zgCWwhb2wMcniYDPstK8P4ZKAsMMeejOicHKCoUjhuE" };
   const K = "daftar.v1";
+  const LK = "daftar.lic"; // بيانات الترخيص منفصلة عن المصروفات: مش بتتمسح مع «مسح البيانات» ومش بتترجع من النسخة الاحتياطية
   const MONTHS = ["يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو", "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"];
   const ICONS = Object.fromEntries(Parser.CATS.map(c => [c.name, c.icon]));
   const ar = n => Number(n || 0).toLocaleString("ar-EG", { maximumFractionDigits: 2 });
@@ -18,8 +19,22 @@
   function load() {
     try { db = JSON.parse(localStorage.getItem(K)) || null; } catch (e) { db = null; }
     db = Object.assign({ entries: [], startDay: 1, people: ["ليا", "للبيت", "للعيال"], budget: 0, bills: [], pro: null, rules: [], lastBackup: null, trialStart: null }, db || {});
-    if (!db.trialStart) { db.trialStart = Date.now(); try { localStorage.setItem(K, JSON.stringify(db)); } catch (e) {} }
+    loadLic();
+    if (Array.isArray(db.usedCodes)) { lic.used = [...new Set(lic.used.concat(db.usedCodes))].slice(-200); }
+    if (db.trialStart && db.trialStart < lic.trialStart) lic.trialStart = db.trialStart;
+    delete db.usedCodes; delete db.trialStart; saveLic();
   }
+  let lic;
+  function loadLic() {
+    try { lic = JSON.parse(localStorage.getItem(LK)) || {}; } catch (e) { lic = {}; }
+    if (!lic.dev) {
+      const A = "ABCDEFGHJKMNPQRSTUVWXYZ23456789", r = new Uint8Array(8);
+      crypto.getRandomValues(r); lic.dev = [...r].map(x => A[x % A.length]).join("");
+    }
+    if (!Array.isArray(lic.used)) lic.used = [];
+    if (!lic.trialStart) lic.trialStart = Date.now();
+  }
+  function saveLic() { try { localStorage.setItem(LK, JSON.stringify(lic)); } catch (e) {} }
   function save() {
     try { localStorage.setItem(K, JSON.stringify(db)); }
     catch (e) { toast("المساحة مش كفاية — اعمل نسخة احتياطية"); }
@@ -52,11 +67,12 @@
   const proDaysLeft = () => db.pro && db.pro.exp ? Math.ceil((db.pro.exp - Date.now()) / 864e5) : 0;
   const fmtDate = t => { const d = new Date(t); return ar(d.getDate()) + " " + MONTHS[d.getMonth()] + " " + String(d.getFullYear()).replace(/\d/g, x => "٠١٢٣٤٥٦٧٨٩"[x]); };
   const TRIAL_DAYS = 3;
-  const trialLeft = () => Math.max(0, Math.ceil((db.trialStart + TRIAL_DAYS * 864e5 - Date.now()) / 864e5));
+  const trialLeft = () => Math.max(0, Math.ceil((lic.trialStart + TRIAL_DAYS * 864e5 - Date.now()) / 864e5));
   const voiceOK = () => isPro() || trialLeft() > 0;
   const b64u = s => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(s.length / 4) * 4, "=")), c => c.charCodeAt(0));
+  const cleanCode = c => (c || "").trim().replace(/^.*#act=/, "").replace(/\s+/g, "");
   async function verify(code) {
-    code = (code || "").trim().replace(/^.*#act=/, "").replace(/\s+/g, "");
+    code = cleanCode(code);
     const [p, s] = code.split(".");
     if (!p || !s || !crypto.subtle) return null;
     try {
@@ -69,18 +85,33 @@
   async function activate(code, silent) {
     const info = await verify(code);
     if (!info) { if (!silent) toast("الكود مش صحيح — اتأكد إنك نسخته كامل"); return false; }
-    const sig = code.trim().replace(/^.*#act=/, "").split(".")[1];
-    db.usedCodes = db.usedCodes || [];
-    if (db.usedCodes.includes(sig)) { if (!silent) toast("الكود ده اتستخدم قبل كده على الموبايل ده"); return false; }
+    const clean = cleanCode(code), sig = clean.split(".")[1];
+    if (info.dev && info.dev !== lic.dev) { if (!silent) toast("الكود ده متعمل لموبايل تاني — ابعت رقم جهازك اللي في الإعدادات واطلب كود جديد"); return false; }
+    if (lic.used.includes(sig)) { if (!silent) toast("الكود ده اتستخدم قبل كده على الموبايل ده"); return false; }
     const days = Math.min(400, Math.max(1, parseInt(info.d) || 365));
     const [y, m, d] = String(info.i || today()).split("-").map(Number);
     const issued = new Date(y, m - 1, d).getTime();
     if (Date.now() - issued > 30 * 864e5) { if (!silent) toast("الكود ده قديم — اطلب كود جديد"); return false; }
     const base = Math.max(db.pro && db.pro.exp ? db.pro.exp : 0, Date.now());
-    db.pro = { ok: true, n: info.n || "", at: today(), exp: base + days * 864e5 };
-    db.usedCodes.push(sig); db.usedCodes = db.usedCodes.slice(-20);
+    db.pro = { ok: true, n: info.n || "", at: today(), exp: base + days * 864e5, code: clean };
+    lic.used.push(sig); lic.used = lic.used.slice(-200); saveLic();
     save(); render(); toast("اتفعّلت النسخة الكاملة لحد " + fmtDate(db.pro.exp) + " 🎉");
     return true;
+  }
+  /* التأكد إن النسخة الكاملة المتخزنة جاية من كود حقيقي متوقّع، مش متعدّلة بإيد */
+  async function checkPro() {
+    if (!db.pro) return;
+    let ok = false;
+    try {
+      const info = db.pro.code ? await verify(db.pro.code) : null;
+      if (info && (!info.dev || info.dev === lic.dev)) {
+        const [y, m, d] = String(info.i || "").split("-").map(Number);
+        const days = Math.min(400, Math.max(1, parseInt(info.d) || 365));
+        const maxExp = new Date(y, m - 1, d).getTime() + (30 + days + 400) * 864e5;
+        ok = !!y && (db.pro.exp || 0) <= maxExp;
+      }
+    } catch (e) { ok = false; }
+    if (!ok) { db.pro = null; save(); render(); }
   }
   function needPro() { if (isPro()) return false; toast("دي ميزة في النسخة الكاملة 🔒"); go("set"); $("#proBox").scrollIntoView({ behavior: "smooth" }); return true; }
 
@@ -98,7 +129,7 @@
 
   function itemHTML(e) {
     const ic = e.type === "in" ? "💰" : (ICONS[e.cat] || "🧾");
-    return `<li class="it" data-id="${e.id}"><span class="ic">${ic}</span><span class="d"><b>${esc(e.desc)}</b><small>${esc(e.cat)}${e.who ? " · " + esc(e.who) : ""}</small></span><span class="a ${e.type}">${e.type === "in" ? "+" : ""}${ar(e.amount)}</span></li>`;
+    return `<li class="it" data-id="${esc(e.id)}"><span class="ic">${ic}</span><span class="d"><b>${esc(e.desc)}</b><small>${esc(e.cat)}${e.who ? " · " + esc(e.who) : ""}</small></span><span class="a ${e.type}">${e.type === "in" ? "+" : ""}${ar(e.amount)}</span></li>`;
   }
   function fillWho(sel, val) {
     sel.innerHTML = `<option value="">لمين؟</option>` + db.people.map(p => `<option ${p === val ? "selected" : ""}>${esc(p)}</option>`).join("");
@@ -183,6 +214,7 @@
     $$("#billList [data-del]").forEach(x => x.onclick = () => { db.bills.splice(+x.dataset.del, 1); save(); renderSet(); });
     const renew = isPro() && proDaysLeft() <= 7;
     ["#actCode", "#actBtn", "#proBox .feat + .hint"].forEach(s => { const el = $(s); if (el) el.hidden = isPro() && !renew; });
+    $("#devId").textContent = lic.dev;
     $("#proState").innerHTML = isPro()
       ? `<p class="hint">✅ النسخة الكاملة مفعّلة${db.pro.n ? " باسم " + esc(db.pro.n) : ""} لحد <b>${fmtDate(db.pro.exp)}</b>.${renew ? " فاضل " + ar(proDaysLeft()) + " يوم — جدّد عشان متقفش المميزات." : ""}</p>`
       : (db.pro && db.pro.exp ? `<p class="hint">⏰ اشتراكك خلص يوم ${fmtDate(db.pro.exp)}. بياناتك كلها موجودة — جدّد عشان ترجع المميزات.</p>` : `<p class="hint">إنت دلوقتي على النسخة المجانية — التسجيل بالكتابة والتقارير الأساسية مجانًا وبدون حد.</p>`);
@@ -281,7 +313,8 @@
     document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
   }
   $("#backup").onclick = () => {
-    download("daftar-backup-" + today() + ".json", JSON.stringify(db), "application/json");
+    const out = Object.assign({}, db); delete out.pro;
+    download("daftar-backup-" + today() + ".json", JSON.stringify(out), "application/json");
     db.lastBackup = today(); save(); toast("اتحفظت النسخة — خليها في مكان أمان (درايف مثلًا)");
   };
   $("#restore").onchange = ev => {
@@ -291,7 +324,20 @@
       try {
         const d = JSON.parse(r.result); if (!Array.isArray(d.entries)) throw 0;
         if (!confirm("هيتم استبدال البيانات الحالية بالنسخة دي. موافق؟")) return;
-        const pro = db.pro; db = Object.assign(db, d); if (!db.pro && pro) db.pro = pro;
+        const pro = db.pro;
+        ["pro", "usedCodes", "trialStart", "dev", "used"].forEach(k => delete d[k]);
+        d.entries = d.entries.filter(e => e && typeof e === "object").map(e => ({
+          id: String(e.id || "").replace(/[^\w-]/g, "") || uid(), ts: Number(e.ts) || Date.now(),
+          date: /^\d{4}-\d{2}-\d{2}$/.test(e.date) ? e.date : today(), amount: Math.abs(Number(e.amount)) || 0,
+          desc: String(e.desc ?? ""), cat: String(e.cat ?? "متنوع"), type: e.type === "in" ? "in" : "out", who: String(e.who ?? "")
+        }));
+        if (d.people && !Array.isArray(d.people)) delete d.people;
+        if (d.rules && !Array.isArray(d.rules)) delete d.rules;
+        if (d.bills && !Array.isArray(d.bills)) delete d.bills;
+        if (Array.isArray(d.bills)) d.bills = d.bills.map(b => ({ name: String(b.name ?? ""), day: Math.min(31, Math.max(1, parseInt(b.day) || 1)), amount: Number(b.amount) || 0 }));
+        if (Array.isArray(d.people)) d.people = d.people.map(String);
+        d.startDay = Math.min(28, Math.max(1, parseInt(d.startDay) || 1)); d.budget = Number(d.budget) || 0;
+        db = Object.assign(db, d); db.pro = pro;
         save(); cur = periodStart(today()); render(); toast("اترجعت البيانات ✔");
       } catch (e) { toast("الملف ده مش نسخة احتياطية صحيحة"); }
     };
@@ -316,7 +362,7 @@
   }
 
   /* ---------- بداية ---------- */
-  load(); cur = periodStart(today()); render();
+  load(); cur = periodStart(today()); render(); checkPro();
   function checkHash() {
     const m = location.hash.match(/act=([^&]+)/);
     if (m) { activate(decodeURIComponent(m[1])); history.replaceState(null, "", location.pathname); }
